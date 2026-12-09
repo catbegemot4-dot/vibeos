@@ -1,0 +1,46 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru\n"
+
+msgid "Photo Editor"
+msgstr "Фоторедактор"
+
+msgid "Edit photos on your phone"
+msgstr "Редактируйте фотографии на телефоне"
+
+msgid "Open photo"
+msgstr "Открыть фото"
+
+msgid "Open"
+msgstr "Открыть"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Images"
+msgstr "Изображения"
+
+msgid "Save photo"
+msgstr "Сохранить фото"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Rotate right"
+msgstr "Повернуть вправо"
+
+msgid "Rotate left"
+msgstr "Повернуть влево"
+
+msgid "Mirror"
+msgstr "Отразить"
+
+msgid "Black and white"
+msgstr "Чёрно-белый режим"
+
+msgid "Reset edits"
+msgstr "Сбросить изменения"
+
+msgid "Open a photo to start editing."
+msgstr "Откройте фотографию, чтобы начать редактирование."

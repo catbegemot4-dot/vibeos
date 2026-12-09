@@ -1,0 +1,1 @@
+# Photo Editor reads and writes local image files only. It has no network access.

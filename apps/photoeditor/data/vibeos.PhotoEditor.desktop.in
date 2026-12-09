@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Photo Editor
+Comment=Edit photos on your phone
+Exec=vibeos-photo-editor
+Icon=vibeos.PhotoEditor
+Terminal=false
+Categories=Graphics;Photography;
+StartupNotify=false
+DBusActivatable=true
+X-Purism-FormFactor=Workstation;Mobile;
+X-GNOME-UsesNotifications=false

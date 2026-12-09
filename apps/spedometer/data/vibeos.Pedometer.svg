@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original VibeOS Pedometer icon: two footprints on a Material-style tile. -->
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="#008B8B"/>
+  <g fill="#FFFFFF" transform="rotate(-24 128 128)">
+    <ellipse cx="96" cy="151" rx="25" ry="41"/>
+    <circle cx="78" cy="99" r="10"/><circle cx="93" cy="91" r="10"/><circle cx="108" cy="91" r="9"/><circle cx="121" cy="99" r="8"/>
+    <ellipse cx="160" cy="110" rx="24" ry="39"/>
+    <circle cx="143" cy="61" r="9"/><circle cx="157" cy="54" r="10"/><circle cx="173" cy="56" r="9"/><circle cx="186" cy="66" r="8"/>
+  </g>
+</svg>

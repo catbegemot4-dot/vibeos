@@ -1,0 +1,3 @@
+# Photo Editor's translatable strings.
+data/vibeos.PhotoEditor.desktop.in
+main.c

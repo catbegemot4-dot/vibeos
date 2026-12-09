@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original VibeOS Photo Editor icon: a stylized image and editing pencil, drawn for VibeOS. -->
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="#3F48D2"/>
+  <rect x="61" y="62" width="132" height="116" rx="12" fill="none" stroke="#FFFFFF" stroke-width="12"/>
+  <circle cx="100" cy="101" r="12" fill="#FFFFFF"/>
+  <path d="M69 163l38-39 24 23 19-17 32 33H69z" fill="#FFFFFF"/>
+  <path d="M157 191l9-29 43-43 20 20-43 43-29 9z" fill="#FFD166" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+</svg>

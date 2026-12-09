@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="vibeos.Pedometer" path="/vibeos/Pedometer/">
+    <key name="steps" type="u"><default>0</default><summary>Steps counted today</summary></key>
+    <key name="day" type="s"><default>''</default><summary>Day for the stored step count</summary></key>
+  </schema>
+</schemalist>

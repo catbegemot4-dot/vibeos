@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>vibeos.PhotoEditor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Photo Editor</name>
+  <summary>Edit photos on your phone</summary>
+  <description><p>Open a photo locally, rotate or mirror it, make it black and white, reset edits and save a copy. Photos are never uploaded.</p></description>
+  <developer id="top.vibeos"><name>VibeOS Project</name></developer>
+  <launchable type="desktop-id">vibeos.PhotoEditor.desktop</launchable>
+  <url type="homepage">https://github.com/pulpoff/vibeos</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Pedometer
+Comment=Count your daily steps
+Exec=vibeos-pedometer
+Icon=vibeos.Pedometer
+Terminal=false
+Categories=Utility;Health;
+StartupNotify=false
+DBusActivatable=true
+X-Purism-FormFactor=Workstation;Mobile;
+X-GNOME-UsesNotifications=false

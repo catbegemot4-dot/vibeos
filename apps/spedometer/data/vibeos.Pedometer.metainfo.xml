@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>vibeos.Pedometer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Pedometer</name>
+  <summary>Count your daily steps</summary>
+  <description><p>Counts steps from the phone's accelerometer and stores today's total on the device.</p></description>
+  <developer id="top.vibeos"><name>VibeOS Project</name></developer>
+  <launchable type="desktop-id">vibeos.Pedometer.desktop</launchable>
+  <url type="homepage">https://github.com/pulpoff/vibeos</url>
+  <content_rating type="oars-1.1"/>
+</component>
