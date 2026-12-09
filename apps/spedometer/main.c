@@ -1,33 +1,71 @@
-/* VibeOS Pedometer counts walking steps from the stock iio-sensor-proxy accelerometer. It claims the sensor only while
- * the app is visible, persists today's total in GSettings, and remains useful with a clear message when no sensor exists. */
+/* VibeOS Pedometer is a touch-first daily step counter. It reads iio-sensor-proxy's accelerometer on the system bus,
+ * detects vertical acceleration peaks locally, and persists the daily total in GSettings; it never uses the network. */
 #include <vibeos.h>
 #include <glib/gi18n.h>
 #include <locale.h>
 #include <math.h>
 
-#define APP_ID "vibeos.Pedometer"
-#define SENSOR_BUS "net.hadess.SensorProxy"
-#define SENSOR_PATH "/net/hadess/SensorProxy/Accelerometer"
-#define SENSOR_IF "net.hadess.SensorProxy"
+#define APP_ID       "vibeos.Pedometer"
+#define SENSOR_BUS   "net.hadess.SensorProxy"
+#define SENSOR_PATH  "/net/hadess/SensorProxy"
+#define SENSOR_IF    "net.hadess.SensorProxy"
+#define DAILY_GOAL   10000u
+#define MIN_STEP_US  300000
 
-static GtkWidget *window, *count_label, *status_label;
-static GDBusProxy *sensor;
-static GSettings *settings;
-static guint steps;
-static gboolean armed = TRUE;
-static gint64 last_step_us;
+/* Sensor values are handled as a gravity-removed magnitude signal. Hysteresis plus a cooldown rejects chatter. */
+typedef struct {
+  GtkWidget *window;
+  GtkWidget *count;
+  GtkWidget *progress;
+  GtkWidget *goal_label;
+  GtkWidget *distance_label;
+  GtkWidget *status;
+  GDBusProxy *sensor;
+  GSettings *settings;
+  guint steps;
+  gboolean armed;
+  gboolean active;
+  gboolean claimed;
+  gboolean proxy_requested;
+  double baseline;
+  gint64 last_step_us;
+} Pedometer;
+
+static const char CSS[] =
+  "window.pedometer { background-color: @vibeos_surface; color: @vibeos_on_surface; }"
+  ".step-count { color: @vibeos_primary; }"
+  ".step-card { background-color: @vibeos_surface_container; border-radius: 28dp; padding: 24dp; }"
+  ".step-caption { color: @vibeos_on_surface_variant; font-size: 14sp; }"
+  ".sensor-status { color: @vibeos_on_surface_variant; font-size: 14sp; }";
 
 static void
-refresh_count (void)
+refresh_view (Pedometer *p)
 {
-  g_autofree char *text = g_strdup_printf (ngettext ("%u step", "%u steps", steps), steps);
-  gtk_label_set_text (GTK_LABEL (count_label), text);
-  g_settings_set_uint (settings, "steps", steps);
+  g_autofree char *count = g_strdup_printf (ngettext ("%u step", "%u steps", p->steps), p->steps);
+  g_autofree char *goal = g_strdup_printf (_("%u steps daily goal"), DAILY_GOAL);
+  g_autofree char *distance = g_strdup_printf (_("About %.2f km"), p->steps * 0.75 / 1000.0);
+  if (p->count)
+    gtk_label_set_text (GTK_LABEL (p->count), count);
+  if (p->goal_label)
+    gtk_label_set_text (GTK_LABEL (p->goal_label), goal);
+  if (p->distance_label)
+    gtk_label_set_text (GTK_LABEL (p->distance_label), distance);
+  if (p->progress)
+    gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (p->progress), MIN (1.0, (double) p->steps / DAILY_GOAL));
+  g_settings_set_uint (p->settings, "steps", p->steps);
+}
+
+static void
+set_sensor_status (Pedometer *p, const char *text)
+{
+  if (p->status)
+    gtk_label_set_text (GTK_LABEL (p->status), text);
 }
 
 static void
 on_sensor_properties (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, gpointer data)
 {
+  Pedometer *p = data;
   GVariant *reading = g_variant_lookup_value (changed, "Accelerometer", G_VARIANT_TYPE ("(ddd)"));
   if (!reading)
     return;
@@ -36,121 +74,213 @@ on_sensor_properties (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, g
   g_variant_get (reading, "(ddd)", &x, &y, &z);
   g_variant_unref (reading);
   double magnitude = sqrt (x * x + y * y + z * z);
-  double movement = fabs (magnitude - 9.80665);
+  /* Slowly track gravity while still; fast movement is the high-pass signal used for a footfall. */
+  if (p->baseline <= 0.0 || fabs (magnitude - p->baseline) < 0.8)
+    p->baseline = p->baseline <= 0.0 ? magnitude : p->baseline * 0.96 + magnitude * 0.04;
+  double movement = fabs (magnitude - p->baseline);
   gint64 now = g_get_monotonic_time ();
 
-  /* A step arms again below the low threshold; the cooldown rejects repeated peaks from one footfall. */
-  if (movement < 1.0)
-    armed = TRUE;
-  if (armed && movement > 1.65 && now - last_step_us > 300000) {
-    armed = FALSE;
-    last_step_us = now;
-    steps++;
-    refresh_count ();
+  if (movement < 0.75)
+    p->armed = TRUE;
+  if (p->active && p->armed && movement > 1.35 && now - p->last_step_us >= MIN_STEP_US) {
+    p->armed = FALSE;
+    p->last_step_us = now;
+    p->steps++;
+    refresh_view (p);
   }
 }
 
 static void
 on_claimed (GObject *object, GAsyncResult *result, gpointer data)
 {
+  Pedometer *p = data;
   g_autoptr (GError) error = NULL;
   g_autoptr (GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (object), result, &error);
   if (!reply) {
+    p->claimed = FALSE;
     g_message ("pedometer: cannot claim accelerometer: %s", error->message);
-    gtk_label_set_text (GTK_LABEL (status_label), _("The motion sensor could not be started."));
+    set_sensor_status (p, _("Motion sensor could not be started. Check sensor service and try again."));
     return;
   }
-  gtk_label_set_text (GTK_LABEL (status_label), _("Keep your phone with you while you walk."));
+  p->claimed = TRUE;
+  set_sensor_status (p, _("Counting steps from the accelerometer"));
+  if (!p->active && p->sensor) {
+    g_dbus_proxy_call (p->sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
+    p->claimed = FALSE;
+  }
+}
+
+static void
+claim_sensor (Pedometer *p)
+{
+  if (!p->active || !p->sensor || p->claimed)
+    return;
+  g_dbus_proxy_call (p->sensor, "ClaimAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, on_claimed, p);
 }
 
 static void
 on_proxy_ready (GObject *object, GAsyncResult *result, gpointer data)
 {
+  Pedometer *p = data;
   g_autoptr (GError) error = NULL;
-  sensor = g_dbus_proxy_new_for_bus_finish (result, &error);
-  if (!sensor) {
+  p->sensor = g_dbus_proxy_new_for_bus_finish (result, &error);
+  p->proxy_requested = FALSE;
+  if (!p->sensor) {
     g_message ("pedometer: sensor service unavailable: %s", error->message);
-    gtk_label_set_text (GTK_LABEL (status_label), _("No motion sensor service is available."));
+    set_sensor_status (p, _("No accelerometer service is available. Steps cannot be counted."));
     return;
   }
-  g_signal_connect (sensor, "g-properties-changed", G_CALLBACK (on_sensor_properties), NULL);
-  g_dbus_proxy_call (sensor, "ClaimAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, on_claimed, NULL);
+
+  g_autoptr (GVariant) has = g_dbus_proxy_get_cached_property (p->sensor, "HasAccelerometer");
+  if (has && !g_variant_get_boolean (has)) {
+    set_sensor_status (p, _("This device does not report an accelerometer."));
+    g_clear_object (&p->sensor);
+    return;
+  }
+  g_signal_connect (p->sensor, "g-properties-changed", G_CALLBACK (on_sensor_properties), p);
+  claim_sensor (p);
+}
+
+static void
+set_active (Pedometer *p, gboolean active)
+{
+  if (p->active == active)
+    return;
+  p->active = active;
+  if (active) {
+    if (!p->sensor && !p->proxy_requested) {
+      p->proxy_requested = TRUE;
+      set_sensor_status (p, _("Connecting to accelerometer…"));
+      g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL, SENSOR_BUS, SENSOR_PATH, SENSOR_IF,
+                                NULL, on_proxy_ready, p);
+    } else {
+      claim_sensor (p);
+    }
+  } else if (p->claimed && p->sensor) {
+    g_dbus_proxy_call (p->sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
+    p->claimed = FALSE;
+  }
+}
+
+static void
+on_window_state (GObject *object, GParamSpec *pspec, gpointer data)
+{
+  Pedometer *p = data;
+  set_active (p, gtk_window_is_active (GTK_WINDOW (p->window))
+                 && !gtk_window_is_suspended (GTK_WINDOW (p->window)));
+}
+
+static gboolean
+on_close (GtkWindow *window, gpointer data)
+{
+  Pedometer *p = data;
+  set_active (p, FALSE);
+  return FALSE;
 }
 
 static void
 on_reset (GtkButton *button, gpointer data)
 {
-  steps = 0;
-  refresh_count ();
+  Pedometer *p = data;
+  p->steps = 0;
+  refresh_view (p);
+}
+
+static GtkWidget *
+make_label (const char *text, const char *style)
+{
+  GtkWidget *label = gtk_label_new (text);
+  gtk_widget_add_css_class (label, style);
+  return label;
 }
 
 static void
 on_activate (GtkApplication *app, gpointer data)
 {
-  if (window) {
-    gtk_window_present (GTK_WINDOW (window));
+  Pedometer *p = data;
+  if (p->window) {
+    gtk_window_present (GTK_WINDOW (p->window));
     return;
   }
 
-  window = vibeos_window_new (app);
-  gtk_window_set_title (GTK_WINDOW (window), _("Pedometer"));
-  gtk_window_set_default_size (GTK_WINDOW (window), 360, 640);
-  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 20);
-  gtk_widget_set_margin_top (box, 32);
-  gtk_widget_set_margin_bottom (box, 32);
-  gtk_widget_set_margin_start (box, 24);
-  gtk_widget_set_margin_end (box, 24);
+  p->window = vibeos_window_new (app);
+  gtk_widget_add_css_class (p->window, "pedometer");
+  gtk_window_set_title (GTK_WINDOW (p->window), _("Steps"));
+  vibeos_layout_get_for_window (GTK_WINDOW (p->window));
 
-  GtkWidget *title = gtk_label_new (_("Today's activity"));
-  gtk_widget_add_css_class (title, "vibeos-title-large");
-  gtk_box_append (GTK_BOX (box), title);
-  count_label = gtk_label_new ("0 steps");
-  gtk_widget_add_css_class (count_label, "vibeos-display-large");
-  gtk_widget_set_vexpand (count_label, TRUE);
-  gtk_widget_set_valign (count_label, GTK_ALIGN_CENTER);
-  gtk_box_append (GTK_BOX (box), count_label);
-  status_label = gtk_label_new (_("Starting motion sensor…"));
-  gtk_label_set_wrap (GTK_LABEL (status_label), TRUE);
-  gtk_widget_add_css_class (status_label, "vibeos-body-medium");
-  gtk_box_append (GTK_BOX (box), status_label);
+  GtkWidget *root = gtk_box_new (GTK_ORIENTATION_VERTICAL, 20);
+  gtk_widget_set_margin_top (root, 24);
+  gtk_widget_set_margin_bottom (root, 24);
+  gtk_widget_set_margin_start (root, 24);
+  gtk_widget_set_margin_end (root, 24);
+  gtk_box_append (GTK_BOX (root), make_label (_("Today"), "vibeos-title-large"));
+
+  GtkWidget *card = gtk_box_new (GTK_ORIENTATION_VERTICAL, 16);
+  gtk_widget_add_css_class (card, "step-card");
+  gtk_widget_set_valign (card, GTK_ALIGN_CENTER);
+  gtk_widget_set_vexpand (card, TRUE);
+  p->count = make_label ("0", "vibeos-display-large");
+  gtk_widget_add_css_class (p->count, "step-count");
+  gtk_box_append (GTK_BOX (card), p->count);
+  gtk_box_append (GTK_BOX (card), make_label (_("Steps"), "vibeos-title-medium"));
+  p->progress = gtk_progress_bar_new ();
+  gtk_widget_set_size_request (p->progress, -1, 8);
+  gtk_box_append (GTK_BOX (card), p->progress);
+  p->goal_label = make_label ("", "step-caption");
+  gtk_box_append (GTK_BOX (card), p->goal_label);
+  p->distance_label = make_label ("", "step-caption");
+  gtk_box_append (GTK_BOX (card), p->distance_label);
+  gtk_box_append (GTK_BOX (root), card);
+
+  p->status = make_label (_("Connecting to accelerometer…"), "sensor-status");
+  gtk_label_set_wrap (GTK_LABEL (p->status), TRUE);
+  gtk_label_set_justify (GTK_LABEL (p->status), GTK_JUSTIFY_CENTER);
+  gtk_box_append (GTK_BOX (root), p->status);
   GtkWidget *reset = vibeos_text_button_new (_("Reset today"));
-  g_signal_connect (reset, "clicked", G_CALLBACK (on_reset), NULL);
-  gtk_box_append (GTK_BOX (box), reset);
-  vibeos_window_set_content (GTK_WINDOW (window), box);
-  gtk_window_present (GTK_WINDOW (window));
-
-  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL, SENSOR_BUS, SENSOR_PATH, SENSOR_IF,
-                            NULL, on_proxy_ready, NULL);
+  g_signal_connect (reset, "clicked", G_CALLBACK (on_reset), p);
+  gtk_box_append (GTK_BOX (root), reset);
+  vibeos_window_set_content (GTK_WINDOW (p->window), root);
+  g_signal_connect (p->window, "notify::is-active", G_CALLBACK (on_window_state), p);
+  g_signal_connect (p->window, "notify::suspended", G_CALLBACK (on_window_state), p);
+  g_signal_connect (p->window, "close-request", G_CALLBACK (on_close), p);
+  gtk_window_present (GTK_WINDOW (p->window));
+  refresh_view (p);
+  on_window_state (G_OBJECT (p->window), NULL, p);
 }
 
 static void
 on_startup (GApplication *app, gpointer data)
 {
+  Pedometer *p = data;
   vibeos_init_full (VIBEOS_INIT_SCALED_TEXT);
-  settings = g_settings_new ("vibeos.Pedometer");
-  g_autofree char *today = g_date_time_format (g_date_time_new_now_local (), "%F");
-  g_autofree char *saved_day = g_settings_get_string (settings, "day");
+  vibeos_css_load_string (CSS, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+  p->settings = g_settings_new ("vibeos.Pedometer");
+  g_autoptr (GDateTime) now = g_date_time_new_now_local ();
+  g_autofree char *today = g_date_time_format (now, "%F");
+  g_autofree char *saved_day = g_settings_get_string (p->settings, "day");
   if (g_strcmp0 (today, saved_day) != 0) {
-    g_settings_set_string (settings, "day", today);
-    g_settings_set_uint (settings, "steps", 0);
+    g_settings_set_string (p->settings, "day", today);
+    g_settings_set_uint (p->settings, "steps", 0);
   }
-  steps = g_settings_get_uint (settings, "steps");
+  p->steps = g_settings_get_uint (p->settings, "steps");
+  p->armed = TRUE;
 }
 
 int
 main (int argc, char **argv)
 {
+  Pedometer p = {0};
   setlocale (LC_ALL, "");
   bindtextdomain (GETTEXT_PACKAGE, LOCALEDIR);
   bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
   textdomain (GETTEXT_PACKAGE);
   g_autoptr (GtkApplication) app = gtk_application_new (APP_ID, G_APPLICATION_DEFAULT_FLAGS);
-  g_signal_connect (app, "startup", G_CALLBACK (on_startup), NULL);
-  g_signal_connect (app, "activate", G_CALLBACK (on_activate), NULL);
+  g_signal_connect (app, "startup", G_CALLBACK (on_startup), &p);
+  g_signal_connect (app, "activate", G_CALLBACK (on_activate), &p);
   int status = g_application_run (G_APPLICATION (app), argc, argv);
-  if (sensor)
-    g_dbus_proxy_call (sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
-  g_clear_object (&sensor);
-  g_clear_object (&settings);
+  if (p.claimed && p.sensor)
+    g_dbus_proxy_call (p.sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
+  g_clear_object (&p.sensor);
+  g_clear_object (&p.settings);
   return status;
 }
