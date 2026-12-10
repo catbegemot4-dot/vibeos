@@ -1,25 +1,27 @@
-/* VibeOS Pedometer is a touch-first daily step counter. It reads iio-sensor-proxy's accelerometer on the system bus,
- * detects vertical acceleration peaks locally, and persists the daily total in GSettings; it never uses the network. */
+/* VibeOS Pedometer samples the standard Linux IIO accelerometer channels. iio-sensor-proxy exposes orientation, not raw
+ * acceleration, over D-Bus; reading its nonexistent "Accelerometer" property meant the old counter could never count. */
 #include <vibeos.h>
 #include <glib/gi18n.h>
 #include <locale.h>
 #include <math.h>
+#include <errno.h>
 
-#define APP_ID       "vibeos.Pedometer"
-#define SENSOR_BUS   "net.hadess.SensorProxy"
-#define SENSOR_PATH  "/net/hadess/SensorProxy"
-#define SENSOR_IF    "net.hadess.SensorProxy"
-#define DAILY_GOAL   10000u
-#define MIN_STEP_US  300000
+#define APP_ID "vibeos.Pedometer"
+#define DAILY_GOAL 10000u
+#define SAMPLE_MS 50
+#define MIN_STEP_US 300000
 
+/* Raw IIO channel paths are standard across Linux devices; no phone model or sysfs device number is assumed. */
 typedef struct {
   GtkWidget *window, *count, *progress, *goal_label, *distance_label, *status;
-  GDBusProxy *sensor;
   GSettings *settings;
+  char *x_path, *y_path, *z_path;
+  guint sample_source;
   guint steps;
-  gboolean armed, active, claimed, proxy_requested;
-  double baseline;
+  gboolean active, armed, have_baseline;
+  double bx, by, bz;
   gint64 last_step_us;
+  gint64 last_sample_us;
 } Pedometer;
 
 static const char CSS[] =
@@ -29,10 +31,7 @@ static const char CSS[] =
   ".step-caption { color: @vibeos_on_surface_variant; font-size: 14sp; }"
   ".sensor-status { color: @vibeos_on_surface_variant; font-size: 14sp; }";
 
-static const VibeosAboutInfo about_info = {
-  .name = N_("Pedometer"),
-  .icon_name = APP_ID,
-};
+static const VibeosAboutInfo about_info = { .name = N_("Pedometer"), .icon_name = APP_ID };
 
 static void
 refresh_view (Pedometer *p)
@@ -40,120 +39,142 @@ refresh_view (Pedometer *p)
   g_autofree char *count = g_strdup_printf (ngettext ("%u step", "%u steps", p->steps), p->steps);
   g_autofree char *goal = g_strdup_printf (_("%u steps daily goal"), DAILY_GOAL);
   g_autofree char *distance = g_strdup_printf (_("About %.2f km"), p->steps * 0.75 / 1000.0);
-  if (p->count)
-    gtk_label_set_text (GTK_LABEL (p->count), count);
-  if (p->goal_label)
-    gtk_label_set_text (GTK_LABEL (p->goal_label), goal);
-  if (p->distance_label)
-    gtk_label_set_text (GTK_LABEL (p->distance_label), distance);
-  if (p->progress)
-    gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (p->progress), MIN (1.0, (double) p->steps / DAILY_GOAL));
+  if (p->count) gtk_label_set_text (GTK_LABEL (p->count), count);
+  if (p->goal_label) gtk_label_set_text (GTK_LABEL (p->goal_label), goal);
+  if (p->distance_label) gtk_label_set_text (GTK_LABEL (p->distance_label), distance);
+  if (p->progress) gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (p->progress), MIN (1.0, (double) p->steps / DAILY_GOAL));
   g_settings_set_uint (p->settings, "steps", p->steps);
 }
 
 static void
-set_sensor_status (Pedometer *p, const char *text)
+set_status (Pedometer *p, const char *text)
 {
-  if (p->status)
-    gtk_label_set_text (GTK_LABEL (p->status), text);
+  if (p->status) gtk_label_set_text (GTK_LABEL (p->status), text);
 }
 
-/* A slowly adapting gravity baseline plus hysteresis and a refractory interval filters sensor noise. */
+static gboolean
+read_number (const char *path, double *value)
+{
+  g_autofree char *contents = NULL;
+  char *end = NULL;
+  if (!g_file_get_contents (path, &contents, NULL, NULL))
+    return FALSE;
+  errno = 0;
+  double number = g_ascii_strtod (contents, &end);
+  if (errno || end == contents || !isfinite (number))
+    return FALSE;
+  *value = number;
+  return TRUE;
+}
+
 static void
-on_sensor_properties (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, gpointer data)
+clear_channels (Pedometer *p)
+{
+  g_clear_pointer (&p->x_path, g_free);
+  g_clear_pointer (&p->y_path, g_free);
+  g_clear_pointer (&p->z_path, g_free);
+}
+
+/* Find the first IIO device exposing the conventional raw X/Y/Z accelerometer channels. */
+static gboolean
+find_accelerometer (Pedometer *p)
+{
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GDir) devices = g_dir_open ("/sys/bus/iio/devices", 0, &error);
+  const char *entry;
+  clear_channels (p);
+  if (!devices)
+    return FALSE;
+
+  while ((entry = g_dir_read_name (devices))) {
+    if (!g_str_has_prefix (entry, "iio:device"))
+      continue;
+    g_autofree char *base = g_build_filename ("/sys/bus/iio/devices", entry, NULL);
+    g_autofree char *x = g_build_filename (base, "in_accel_x_raw", NULL);
+    g_autofree char *y = g_build_filename (base, "in_accel_y_raw", NULL);
+    g_autofree char *z = g_build_filename (base, "in_accel_z_raw", NULL);
+    double xv, yv, zv;
+    if (read_number (x, &xv) && read_number (y, &yv) && read_number (z, &zv)) {
+      p->x_path = g_steal_pointer (&x);
+      p->y_path = g_steal_pointer (&y);
+      p->z_path = g_steal_pointer (&z);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+static gboolean
+sample_accelerometer (gpointer data)
 {
   Pedometer *p = data;
-  GVariant *reading = g_variant_lookup_value (changed, "Accelerometer", G_VARIANT_TYPE ("(ddd)"));
-  if (!reading)
-    return;
-
   double x, y, z;
-  g_variant_get (reading, "(ddd)", &x, &y, &z);
-  g_variant_unref (reading);
-  double magnitude = sqrt (x * x + y * y + z * z);
-  if (p->baseline <= 0.0 || fabs (magnitude - p->baseline) < 0.8)
-    p->baseline = p->baseline <= 0.0 ? magnitude : p->baseline * 0.96 + magnitude * 0.04;
-  double movement = fabs (magnitude - p->baseline);
-  gint64 now = g_get_monotonic_time ();
+  if (!p->active)
+    return G_SOURCE_REMOVE;
+  if (!read_number (p->x_path, &x) || !read_number (p->y_path, &y) || !read_number (p->z_path, &z)) {
+    set_status (p, _("Accelerometer readings stopped. Check sensor access and try again."));
+    p->sample_source = 0;
+    return G_SOURCE_REMOVE;
+  }
 
-  if (movement < 0.75)
+  gint64 now = g_get_monotonic_time ();
+  if (!p->have_baseline) {
+    p->bx = x; p->by = y; p->bz = z;
+    p->have_baseline = TRUE;
+    p->last_sample_us = now;
+    return G_SOURCE_CONTINUE;
+  }
+
+  /* Compare the gravity-removed vector with gravity's raw magnitude, so the thresholds are scale-independent. */
+  double gravity = MAX (1.0, sqrt (p->bx * p->bx + p->by * p->by + p->bz * p->bz));
+  double dynamic = sqrt ((x - p->bx) * (x - p->bx) + (y - p->by) * (y - p->by) + (z - p->bz) * (z - p->bz));
+  double movement = dynamic / gravity;
+  double dt = CLAMP ((now - p->last_sample_us) / 1000000.0, 0.0, 0.25);
+  p->last_sample_us = now;
+
+  /* Follow posture changes only during quiet intervals; preserve footfall peaks for the detector. */
+  if (movement < 0.12) {
+    double blend = 1.0 - exp (-dt / 1.5);
+    p->bx += (x - p->bx) * blend;
+    p->by += (y - p->by) * blend;
+    p->bz += (z - p->bz) * blend;
+  }
+  if (movement < 0.07)
     p->armed = TRUE;
-  if (p->active && p->armed && movement > 1.35 && now - p->last_step_us >= MIN_STEP_US) {
+  if (p->armed && movement > 0.16 && now - p->last_step_us >= MIN_STEP_US) {
     p->armed = FALSE;
     p->last_step_us = now;
     p->steps++;
     refresh_view (p);
   }
+  return G_SOURCE_CONTINUE;
 }
 
 static void
-on_claimed (GObject *object, GAsyncResult *result, gpointer data)
+start_sampling (Pedometer *p)
 {
-  Pedometer *p = data;
-  g_autoptr (GError) error = NULL;
-  g_autoptr (GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (object), result, &error);
-  if (!reply) {
-    p->claimed = FALSE;
-    g_message ("pedometer: cannot claim accelerometer: %s", error->message);
-    set_sensor_status (p, _("Motion sensor could not be started. Check sensor service and try again."));
+  if (p->sample_source || !p->active)
+    return;
+  if (!p->x_path && !find_accelerometer (p)) {
+    set_status (p, _("No readable raw IIO accelerometer is available. iio-sensor-proxy reports screen orientation only."));
     return;
   }
-  p->claimed = TRUE;
-  set_sensor_status (p, _("Counting steps from the accelerometer"));
-  if (!p->active && p->sensor) {
-    g_dbus_proxy_call (p->sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
-    p->claimed = FALSE;
-  }
-}
-
-static void
-claim_sensor (Pedometer *p)
-{
-  if (p->active && p->sensor && !p->claimed)
-    g_dbus_proxy_call (p->sensor, "ClaimAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, on_claimed, p);
-}
-
-static void
-on_proxy_ready (GObject *object, GAsyncResult *result, gpointer data)
-{
-  Pedometer *p = data;
-  g_autoptr (GError) error = NULL;
-  p->sensor = g_dbus_proxy_new_for_bus_finish (result, &error);
-  p->proxy_requested = FALSE;
-  if (!p->sensor) {
-    g_message ("pedometer: sensor service unavailable: %s", error->message);
-    set_sensor_status (p, _("No accelerometer service is available. Steps cannot be counted."));
-    return;
-  }
-
-  g_autoptr (GVariant) has = g_dbus_proxy_get_cached_property (p->sensor, "HasAccelerometer");
-  if (has && !g_variant_get_boolean (has)) {
-    set_sensor_status (p, _("This device does not report an accelerometer."));
-    g_clear_object (&p->sensor);
-    return;
-  }
-  g_signal_connect (p->sensor, "g-properties-changed", G_CALLBACK (on_sensor_properties), p);
-  claim_sensor (p);
+  p->have_baseline = FALSE;
+  p->armed = TRUE;
+  p->last_step_us = g_get_monotonic_time ();
+  set_status (p, _("Counting steps from the accelerometer"));
+  p->sample_source = g_timeout_add (SAMPLE_MS, sample_accelerometer, p);
 }
 
 static void
 set_active (Pedometer *p, gboolean active)
 {
-  if (p->active == active)
-    return;
   p->active = active;
-  if (active) {
-    if (!p->sensor && !p->proxy_requested) {
-      p->proxy_requested = TRUE;
-      set_sensor_status (p, _("Connecting to accelerometer…"));
-      g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL, SENSOR_BUS, SENSOR_PATH, SENSOR_IF,
-                                NULL, on_proxy_ready, p);
-    } else {
-      claim_sensor (p);
-    }
-  } else if (p->claimed && p->sensor) {
-    g_dbus_proxy_call (p->sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
-    p->claimed = FALSE;
+  if (active)
+    start_sampling (p);
+  else {
+    g_clear_handle_id (&p->sample_source, g_source_remove);
+    p->have_baseline = FALSE;
   }
 }
 
@@ -204,7 +225,6 @@ on_activate (GtkApplication *app, gpointer data)
     gtk_window_present (GTK_WINDOW (p->window));
     return;
   }
-
   p->window = vibeos_window_new (app);
   gtk_widget_add_css_class (p->window, "pedometer");
   gtk_window_set_title (GTK_WINDOW (p->window), _("Steps"));
@@ -216,7 +236,6 @@ on_activate (GtkApplication *app, gpointer data)
   gtk_widget_set_margin_start (root, 24);
   gtk_widget_set_margin_end (root, 24);
   gtk_box_append (GTK_BOX (root), make_label (_("Today"), "vibeos-title-large"));
-
   GtkWidget *card = gtk_box_new (GTK_ORIENTATION_VERTICAL, 16);
   gtk_widget_add_css_class (card, "step-card");
   gtk_widget_set_valign (card, GTK_ALIGN_CENTER);
@@ -233,8 +252,7 @@ on_activate (GtkApplication *app, gpointer data)
   p->distance_label = make_label ("", "step-caption");
   gtk_box_append (GTK_BOX (card), p->distance_label);
   gtk_box_append (GTK_BOX (root), card);
-
-  p->status = make_label (_("Connecting to accelerometer…"), "sensor-status");
+  p->status = make_label (_("Starting accelerometer…"), "sensor-status");
   gtk_label_set_wrap (GTK_LABEL (p->status), TRUE);
   gtk_label_set_justify (GTK_LABEL (p->status), GTK_JUSTIFY_CENTER);
   gtk_box_append (GTK_BOX (root), p->status);
@@ -253,7 +271,6 @@ on_activate (GtkApplication *app, gpointer data)
   g_signal_connect (more, "clicked", G_CALLBACK (on_more), NULL);
   gtk_overlay_add_overlay (GTK_OVERLAY (overlay), more);
   vibeos_window_set_content (GTK_WINDOW (p->window), overlay);
-
   g_signal_connect (p->window, "notify::is-active", G_CALLBACK (on_window_state), p);
   g_signal_connect (p->window, "notify::suspended", G_CALLBACK (on_window_state), p);
   g_signal_connect (p->window, "close-request", G_CALLBACK (on_close), p);
@@ -277,7 +294,6 @@ on_startup (GApplication *app, gpointer data)
     g_settings_set_uint (p->settings, "steps", 0);
   }
   p->steps = g_settings_get_uint (p->settings);
-  p->armed = TRUE;
 }
 
 int
@@ -292,9 +308,8 @@ main (int argc, char **argv)
   g_signal_connect (app, "startup", G_CALLBACK (on_startup), &p);
   g_signal_connect (app, "activate", G_CALLBACK (on_activate), &p);
   int status = g_application_run (G_APPLICATION (app), argc, argv);
-  if (p.claimed && p.sensor)
-    g_dbus_proxy_call (p.sensor, "ReleaseAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
-  g_clear_object (&p.sensor);
+  g_clear_handle_id (&p.sample_source, g_source_remove);
+  clear_channels (&p);
   g_clear_object (&p.settings);
   return status;
 }

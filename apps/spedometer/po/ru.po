@@ -1,17 +1,17 @@
 msgid ""
 msgstr ""
-"Content-Type: text/plain; charset=UTF-8\n"
-"Language: ru\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Language: ru\\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);\\n"
 
 msgid "Pedometer"
 msgstr "Шагомер"
 
-msgid "Count your daily steps"
-msgstr "Счётчик шагов за день"
+msgid "Today"
+msgstr "Сегодня"
 
-msgid "Today's activity"
-msgstr "Активность за сегодня"
+msgid "Steps"
+msgstr "Шаги"
 
 msgid "%u step"
 msgid_plural "%u steps"
@@ -19,17 +19,26 @@ msgstr[0] "%u шаг"
 msgstr[1] "%u шага"
 msgstr[2] "%u шагов"
 
-msgid "Keep your phone with you while you walk."
-msgstr "Держите телефон при себе во время ходьбы."
+msgid "%u steps daily goal"
+msgstr "Цель на день — %u шагов"
 
-msgid "No motion sensor service is available."
-msgstr "Служба датчиков движения недоступна."
+msgid "About %.2f km"
+msgstr "Примерно %.2f км"
 
-msgid "The motion sensor could not be started."
-msgstr "Не удалось запустить датчик движения."
+msgid "Counting steps from the accelerometer"
+msgstr "Подсчёт шагов по акселерометру"
 
-msgid "Starting motion sensor…"
-msgstr "Запуск датчика движения…"
+msgid "No readable raw IIO accelerometer is available. iio-sensor-proxy reports screen orientation only."
+msgstr "Нет доступа к необработанным данным акселерометра IIO. iio-sensor-proxy сообщает только ориентацию экрана."
+
+msgid "Accelerometer readings stopped. Check sensor access and try again."
+msgstr "Показания акселерометра прекратились. Проверьте доступ к датчику и попробуйте снова."
+
+msgid "Starting accelerometer…"
+msgstr "Запуск акселерометра…"
 
 msgid "Reset today"
 msgstr "Сбросить за сегодня"
+
+msgid "More options"
+msgstr "Дополнительные параметры"
