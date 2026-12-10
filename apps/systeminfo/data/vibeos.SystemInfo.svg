@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- VibeOS System Info icon, drawn for VibeOS: a device board with a benchmark gauge. -->
+  <path fill="#6750A4" d="M128 14c62.96 0 114 51.04 114 114s-51.04 114-114 114S14 190.96 14 128 65.04 14 128 14z"/>
+  <rect x="55" y="60" width="146" height="136" rx="18" fill="none" stroke="#FFFFFF" stroke-width="12"/>
+  <path d="M79 164a50 50 0 0 1 98 0" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"/>
+  <path d="M128 145l30-34" stroke="#FFD166" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="128" cy="145" r="9" fill="#FFD166"/>
+  <path d="M82 94h38M82 112h22M82 130h15" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,77 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Language: ru\\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);\\n"
+
+msgid "System Info & Benchmark"
+msgstr "Система и тест производительности"
+
+msgid "Device information"
+msgstr "Информация об устройстве"
+
+msgid "Operating system"
+msgstr "Операционная система"
+
+msgid "Device architecture"
+msgstr "Архитектура"
+
+msgid "Kernel"
+msgstr "Ядро"
+
+msgid "Processor"
+msgstr "Процессор"
+
+msgid "Memory"
+msgstr "Память"
+
+msgid "System"
+msgstr "Система"
+
+msgid "Unknown Linux distribution"
+msgstr "Неизвестный дистрибутив Linux"
+
+msgid "CPU information unavailable"
+msgstr "Данные о процессоре недоступны"
+
+msgid "Memory information unavailable"
+msgstr "Данные о памяти недоступны"
+
+msgid "%u MiB total · %u MiB available"
+msgstr "Всего %u МиБ · доступно %u МиБ"
+
+msgid "Performance tests"
+msgstr "Тесты производительности"
+
+msgid "Runs a short CPU prime calculation and memory-write test locally. Scores depend on power mode and temperature."
+msgstr "Запускает локальный тест вычислений процессора и записи в память. Результат зависит от режима питания и температуры."
+
+msgid "Run benchmark"
+msgstr "Запустить тест"
+
+msgid "No benchmark run yet"
+msgstr "Тест ещё не запускался"
+
+msgid "Running local CPU test…"
+msgstr "Выполняется локальный тест процессора…"
+
+msgid "CPU test: %lu primes below 30,000 in %.2f seconds"
+msgstr "Тест CPU: %lu простых чисел до 30 000 за %.2f с"
+
+msgid "Memory test: wrote 64 MiB in %.3f seconds (check %u)"
+msgstr "Тест памяти: записано 64 МиБ за %.3f с (контрольное значение %u)"
+
+msgid "Latest result"
+msgstr "Последний результат"
+
+msgid "Device"
+msgstr "Устройство"
+
+msgid "Benchmark"
+msgstr "Бенчмарк"
+
+msgid "More options"
+msgstr "Дополнительные параметры"
+
+msgid "Not available"
+msgstr "Недоступно"

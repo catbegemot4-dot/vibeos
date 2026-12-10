@@ -1,0 +1,3 @@
+# Source files containing translatable strings.
+data/vibeos.SystemInfo.desktop.in
+main.c

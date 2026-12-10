@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=System Info & Benchmark
+Comment=Device details and local performance tests
+Exec=vibeos-systeminfo
+Icon=vibeos.SystemInfo
+Terminal=false
+StartupNotify=false
+DBusActivatable=true
+Categories=System;Utility;GTK;
+Keywords=System;Hardware;CPU;Memory;Benchmark;Performance;
+X-Purism-FormFactor=Workstation;Mobile;
+X-GNOME-UsesNotifications=false

@@ -1,0 +1,6 @@
+usr/bin/vibeos-systeminfo
+usr/share/applications/vibeos.SystemInfo.desktop
+apps/systeminfo/data/vibeos.SystemInfo.metainfo.xml usr/share/metainfo
+usr/share/dbus-1/services/vibeos.SystemInfo.service
+usr/share/icons/hicolor/scalable/apps/vibeos.SystemInfo.svg
+usr/share/locale/*/LC_MESSAGES/vibeos-systeminfo.mo
