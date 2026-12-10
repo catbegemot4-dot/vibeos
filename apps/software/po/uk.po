@@ -233,21 +233,6 @@ msgstr "Лише на мій запит"
 msgid "Mine's Check for updates"
 msgstr "Кнопка «Перевірити оновлення» на вкладці «Мої»"
 
-#. TRANSLATORS: the theme: light or dark as the system's
-#: src/sw-account-pages.c
-msgid "As the system"
-msgstr "Як у системі"
-
-# android: Etar preferences_light_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Light"
-msgstr "Світла"
-
-# android: Etar preferences_dark_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Dark"
-msgstr "Темна"
-
 #: src/sw-account-pages.c
 msgid "Software's settings are not installed."
 msgstr "Налаштування Центру додатків не встановлено."
@@ -264,18 +249,17 @@ msgstr ""
 "Центр додатків шукає оновлення під час запуску й коли змінюються додатки. "
 "Сам він їх не встановлює: оновлюйте на вкладці «Мої»."
 
-# android: Etar preferences_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Theme"
-msgstr "Тема"
-
 #: src/sw-account-pages.c
 msgid "VibeOS apps only"
 msgstr "Лише додатки VibeOS"
 
 #: src/sw-account-pages.c
-msgid "None of Debian's in the store's lists"
-msgstr "Без додатків Debian у списках магазину"
+msgid "Only apps made for VibeOS"
+msgstr "Лише застосунки, створені для VibeOS"
+
+#: src/sw-account-pages.c
+msgid "Debian and GNOME apps shown"
+msgstr "Показано застосунки Debian і GNOME"
 
 #: src/sw-account-pages.c
 msgid "About Software"

@@ -232,21 +232,6 @@ msgstr "Solo cuando lo pida"
 msgid "Mine's Check for updates"
 msgstr "Con «Buscar actualizaciones» en Mis apps"
 
-#. TRANSLATORS: the theme: light or dark as the system's
-#: src/sw-account-pages.c
-msgid "As the system"
-msgstr "Como el sistema"
-
-# android: Etar preferences_light_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Light"
-msgstr "Claro"
-
-# android: Etar preferences_dark_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Dark"
-msgstr "Oscuro"
-
 #: src/sw-account-pages.c
 msgid "Software's settings are not installed."
 msgstr "Los ajustes de Software no están instalados."
@@ -263,18 +248,17 @@ msgstr ""
 "Software busca actualizaciones al iniciarse y cuando cambian las "
 "aplicaciones. No las instala por sí solo: actualiza desde Mis apps."
 
-# android: Etar preferences_theme (other app, short)
-#: src/sw-account-pages.c
-msgid "Theme"
-msgstr "Tema"
-
 #: src/sw-account-pages.c
 msgid "VibeOS apps only"
 msgstr "Solo aplicaciones de VibeOS"
 
 #: src/sw-account-pages.c
-msgid "None of Debian's in the store's lists"
-msgstr "Ninguna de Debian en las listas de la tienda"
+msgid "Only apps made for VibeOS"
+msgstr "Solo aplicaciones hechas para VibeOS"
+
+#: src/sw-account-pages.c
+msgid "Debian and GNOME apps shown"
+msgstr "Se muestran las aplicaciones de Debian y GNOME"
 
 #: src/sw-account-pages.c
 msgid "About Software"

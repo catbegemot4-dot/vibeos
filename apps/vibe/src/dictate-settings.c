@@ -1,11 +1,14 @@
 /* dictate-settings: see dictate-settings.h. */
 #include "dictate-settings.h"
 #include "dictate-access.h"
+#include "dictate-agent-page.h"
 #include "dictate-download.h"
 #include "dictate-download-dialog.h"
+#include "dictate-memory.h"
 #include "dictate-confirm-page.h"
 #include "dictate-debuglog-page.h"
 #include "dictate-models.h"
+#include "dictate-provider.h"
 #include "dictate-tools.h"
 #include "dictate-voice.h"
 #include "dictate-voicematch-page.h"
@@ -17,11 +20,13 @@
 typedef struct {
   DictateSettingsHooks hooks;
   GtkWidget *window;
+  GtkWidget *privacy;           /* the note on where what Vibe reads goes */
   GtkWidget *page, *language, *rate, *gender, *verbosity, *quiet, *voice, *confirm, *clear, *viewer;
   GPtrArray *languages;         /* their rows, in dictate_languages' order */
   /* Vibe Dev mode's row and switch (where vibeos-devd is installed), and devd's texts for it: what turning it on
    * means and what turning it off does (vibeos.Devd1.Sessions GetDevMode) */
   GtkWidget *dev, *dev_switch;
+  GtkWidget *agent;             /* under it while it is on: the coding agent's row */
   char *dev_disclosure, *dev_switch_off;
   gboolean dev_syncing;
   gboolean dev_fetching, dev_fetched;  /* devd's texts for the switch: asked for, answered (or not) */
@@ -45,6 +50,34 @@ page_free (gpointer data)
   g_clear_object (&p->hooks.talk);
   g_ptr_array_unref (p->languages);
   g_free (p);
+}
+
+/* where what Vibe reads goes: it depends on whose model answers (dictate-provider.h) */
+static void
+show_privacy (Page *p)
+{
+  const DictateProvider *provider = dictate_provider_chosen ();
+
+  if (provider)
+    {
+      /* TRANSLATORS: %s is a company: Anthropic */
+      g_autofree char *title = g_strdup_printf (_("To %s"), provider->company);
+      g_autofree char *where = g_strdup_printf (_("What Vibe reads on the phone to answer goes to %s, under your own "
+                                                  "account. Web searches go through VibeOS's server, and for the "
+                                                  "weather, the town's rough position goes to Open-Meteo, as from "
+                                                  "the Weather app"), provider->company);
+
+      vibeos_list_row_set_title (VIBEOS_LIST_ROW (p->privacy), title);
+      vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->privacy), where);
+    }
+  else
+    {
+      vibeos_list_row_set_title (VIBEOS_LIST_ROW (p->privacy), _("Only to VibeOS"));
+      vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->privacy),
+                                   _("What Vibe reads on the phone goes only to VibeOS's own model server, never to "
+                                     "anyone else. For the weather, the town's rough position goes to Open-Meteo, as "
+                                     "from the Weather app"));
+    }
 }
 
 static void
@@ -101,6 +134,7 @@ refresh (Page *p)
     vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->confirm), confirm);
   }
   vibeos_list_row_set_activatable (VIBEOS_LIST_ROW (p->clear), p->hooks.has_conversation (p->hooks.data));
+  show_privacy (p);
 }
 
 void
@@ -218,6 +252,7 @@ dev_show (Page *p)
   p->dev_syncing = TRUE;
   g_object_set (p->dev_switch, "active", on, NULL);
   p->dev_syncing = FALSE;
+  gtk_widget_set_visible (p->agent, on);
   if (!installed)
     summary = g_strdup (_("Needs the Vibe developer tools, from Software"));
   else if (p->dev_disclosure && on && p->dev_switch_off)
@@ -396,6 +431,14 @@ dev_ask (Page *p)
   vibeos_dialog_present (dialog, p->window);
 }
 
+static void
+on_agent (VibeosListRow *row, Page *p)
+{
+  vibeos_page_stack_push (p->hooks.pages,
+                          dictate_agent_page_new (p->window, p->hooks.pages, p->hooks.settings, p->hooks.show_card,
+                                                  p->hooks.data));
+}
+
 /* the row, under Development. Where vibeos-devd (the Vibe developer tools) is not installed (its D-Bus service file)
  * it says so, and turning it on offers Software to get them (docs/developer/architecture.md, A13, §5 rule 1) */
 static void
@@ -405,6 +448,10 @@ dev_row (Page *p, GtkWidget *cards)
   p->dev = vibeos_list_row_new (_("Vibe Dev mode"), NULL);
   p->dev_switch = vibeos_list_row_set_switch (VIBEOS_LIST_ROW (p->dev), FALSE);
   vibeos_card_list_append (VIBEOS_CARD_LIST (cards), p->dev);
+  p->agent = vibeos_list_row_new (_("Coding agent"), _("Who writes your apps: install it, sign in, pick one"));
+  vibeos_list_row_set_chevron (VIBEOS_LIST_ROW (p->agent));
+  g_signal_connect (p->agent, "clicked", G_CALLBACK (on_agent), p);
+  vibeos_card_list_append (VIBEOS_CARD_LIST (cards), p->agent);
   dev_show (p);
   g_signal_connect (p->dev_switch, "notify::active", G_CALLBACK (on_dev_switch), p);
   if (dictate_dev_tools_installed ())
@@ -671,6 +718,42 @@ on_confirm (VibeosListRow *row, Page *p)
 }
 
 static void
+on_forget (VibeosDialog *dialog, int response, gpointer data)
+{
+  if (response == VIBEOS_RESPONSE_OK)
+    dictate_memory_forget ();
+}
+
+/* the notes, as they are, and forgetting them */
+static void
+on_remembered (VibeosListRow *row, Page *p)
+{
+  g_autofree char *notes = dictate_memory_notes ();
+  VibeosDialog *dialog = vibeos_dialog_new (_("What Vibe remembers"));
+
+  if (notes)
+    {
+      GtkWidget *text = gtk_label_new (notes);
+      GtkWidget *scroll = gtk_scrolled_window_new ();
+
+      gtk_label_set_xalign (GTK_LABEL (text), 0);
+      gtk_label_set_wrap (GTK_LABEL (text), TRUE);
+      gtk_label_set_wrap_mode (GTK_LABEL (text), PANGO_WRAP_WORD_CHAR);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (scroll), TRUE);
+      gtk_scrolled_window_set_max_content_height (GTK_SCROLLED_WINDOW (scroll), 360);
+      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroll), text);
+      vibeos_dialog_set_content (dialog, scroll);
+      vibeos_dialog_add_button (dialog, _("Forget all"), VIBEOS_RESPONSE_OK);
+      g_signal_connect (dialog, "response", G_CALLBACK (on_forget), NULL);
+    }
+  else
+    vibeos_dialog_set_message (dialog, _("Nothing yet. Vibe takes notes about you as you talk with it."));
+  vibeos_dialog_add_button (dialog, _("Close"), VIBEOS_RESPONSE_CANCEL);
+  vibeos_dialog_present (dialog, p->window);
+}
+
+static void
 on_clear (VibeosListRow *row, Page *p)
 {
   p->hooks.clear_conversation (p->hooks.data);
@@ -788,12 +871,9 @@ dictate_settings_page_new (GtkWidget *window, const DictateSettingsHooks *hooks)
   vibeos_card_list_add_group (VIBEOS_CARD_LIST (cards), _("What Vibe can use"));
   {
     /* where what it reads goes, before the switches */
-    GtkWidget *note = vibeos_list_row_new (_("Only to VibeOS"),
-                                           _("What Vibe reads on the phone goes only to VibeOS's own model server, "
-                                             "never to anyone else. For the weather, the town's rough position goes "
-                                             "to Open-Meteo, as from the Weather app"));
-    gtk_widget_set_can_target (note, FALSE);
-    vibeos_card_list_append (VIBEOS_CARD_LIST (cards), note);
+    p->privacy = vibeos_list_row_new (_("Only to VibeOS"), NULL);
+    gtk_widget_set_can_target (p->privacy, FALSE);
+    vibeos_card_list_append (VIBEOS_CARD_LIST (cards), p->privacy);
   }
   p->confirm = vibeos_list_row_new (_("Confirmations"), NULL);
   vibeos_list_row_set_chevron (VIBEOS_LIST_ROW (p->confirm));
@@ -807,9 +887,18 @@ dictate_settings_page_new (GtkWidget *window, const DictateSettingsHooks *hooks)
   /* making apps: off until the user turns it on, and where the developer tools are not installed, the way to them */
   dev_row (p, cards);
 
-  /* the conversation kept on the screen, which is what Vibe remembers */
+  /* the conversation kept on the screen, and the notes about the user */
   vibeos_card_list_add_group (VIBEOS_CARD_LIST (cards), _("Conversation"));
-  p->clear = vibeos_list_row_new (_("Clear conversation"), _("Deletes it from the phone, and Vibe forgets it"));
+  switch_row (p, cards, _("Memory"), _("Vibe keeps notes about you on this phone, so that it still knows you later"),
+              "memory");
+  {
+    GtkWidget *remembered = vibeos_list_row_new (_("What Vibe remembers"), _("Read it, or have it forgotten"));
+
+    vibeos_list_row_set_chevron (VIBEOS_LIST_ROW (remembered));
+    g_signal_connect (remembered, "clicked", G_CALLBACK (on_remembered), p);
+    vibeos_card_list_append (VIBEOS_CARD_LIST (cards), remembered);
+  }
+  p->clear = vibeos_list_row_new (_("Clear conversation"), _("Deletes it from the phone; the notes about you stay"));
   g_signal_connect (p->clear, "clicked", G_CALLBACK (on_clear), p);
   vibeos_card_list_append (VIBEOS_CARD_LIST (cards), p->clear);
 

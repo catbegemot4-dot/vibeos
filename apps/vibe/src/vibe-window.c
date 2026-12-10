@@ -28,6 +28,7 @@
 #include "dictate-env.h"
 #include "dictate-handsfree.h"
 #include "dictate-history.h"
+#include "dictate-memory.h"
 #include "dictate-models.h"
 #include "dictate-onboarding.h"
 #include "dictate-output.h"
@@ -2321,6 +2322,7 @@ talk_clear (Window *self)
   self->ex_choices = FALSE;
   g_ptr_array_set_size (self->history, 0);
   dictate_history_clear ();
+  dictate_memory_drop_pending ();
   dictate_stage_clear_past (DICTATE_STAGE (self->stage));
   dictate_stage_reset (DICTATE_STAGE (self->stage));
   show_state (self);
@@ -2901,6 +2903,16 @@ settings_about (gpointer data)
   vibeos_about_present (self->window, &agent_about);
 }
 
+/* a card from Settings' Coding agent page: the conversation again, with it */
+static void
+settings_show_card (DictateAction *action, gpointer data)
+{
+  Window *self = data;
+
+  vibeos_page_stack_pop_to_root (VIBEOS_PAGE_STACK (self->pages));
+  dictate_talk_propose_next (self->talk, action);
+}
+
 static void
 open_settings (gpointer data)
 {
@@ -2909,7 +2921,7 @@ open_settings (gpointer data)
     .settings = self->settings, .talk = self->talk, .language = settings_language,
     .choose_language = settings_choose_language, .back = settings_back,
     .pages = VIBEOS_PAGE_STACK (self->pages), .has_conversation = vibe_has_conversation,
-    .clear_conversation = vibe_ask_clear, .about = settings_about, .data = self,
+    .clear_conversation = vibe_ask_clear, .about = settings_about, .show_card = settings_show_card, .data = self,
   };
 
   if (vibeos_page_stack_get_depth (VIBEOS_PAGE_STACK (self->pages)) > 1)
