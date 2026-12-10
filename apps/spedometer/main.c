@@ -12,21 +12,12 @@
 #define DAILY_GOAL   10000u
 #define MIN_STEP_US  300000
 
-/* Sensor values are handled as a gravity-removed magnitude signal. Hysteresis plus a cooldown rejects chatter. */
 typedef struct {
-  GtkWidget *window;
-  GtkWidget *count;
-  GtkWidget *progress;
-  GtkWidget *goal_label;
-  GtkWidget *distance_label;
-  GtkWidget *status;
+  GtkWidget *window, *count, *progress, *goal_label, *distance_label, *status;
   GDBusProxy *sensor;
   GSettings *settings;
   guint steps;
-  gboolean armed;
-  gboolean active;
-  gboolean claimed;
-  gboolean proxy_requested;
+  gboolean armed, active, claimed, proxy_requested;
   double baseline;
   gint64 last_step_us;
 } Pedometer;
@@ -37,6 +28,11 @@ static const char CSS[] =
   ".step-card { background-color: @vibeos_surface_container; border-radius: 28dp; padding: 24dp; }"
   ".step-caption { color: @vibeos_on_surface_variant; font-size: 14sp; }"
   ".sensor-status { color: @vibeos_on_surface_variant; font-size: 14sp; }";
+
+static const VibeosAboutInfo about_info = {
+  .name = N_("Pedometer"),
+  .icon_name = APP_ID,
+};
 
 static void
 refresh_view (Pedometer *p)
@@ -62,6 +58,7 @@ set_sensor_status (Pedometer *p, const char *text)
     gtk_label_set_text (GTK_LABEL (p->status), text);
 }
 
+/* A slowly adapting gravity baseline plus hysteresis and a refractory interval filters sensor noise. */
 static void
 on_sensor_properties (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, gpointer data)
 {
@@ -74,7 +71,6 @@ on_sensor_properties (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, g
   g_variant_get (reading, "(ddd)", &x, &y, &z);
   g_variant_unref (reading);
   double magnitude = sqrt (x * x + y * y + z * z);
-  /* Slowly track gravity while still; fast movement is the high-pass signal used for a footfall. */
   if (p->baseline <= 0.0 || fabs (magnitude - p->baseline) < 0.8)
     p->baseline = p->baseline <= 0.0 ? magnitude : p->baseline * 0.96 + magnitude * 0.04;
   double movement = fabs (magnitude - p->baseline);
@@ -113,9 +109,8 @@ on_claimed (GObject *object, GAsyncResult *result, gpointer data)
 static void
 claim_sensor (Pedometer *p)
 {
-  if (!p->active || !p->sensor || p->claimed)
-    return;
-  g_dbus_proxy_call (p->sensor, "ClaimAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, on_claimed, p);
+  if (p->active && p->sensor && !p->claimed)
+    g_dbus_proxy_call (p->sensor, "ClaimAccelerometer", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, on_claimed, p);
 }
 
 static void
@@ -173,8 +168,7 @@ on_window_state (GObject *object, GParamSpec *pspec, gpointer data)
 static gboolean
 on_close (GtkWindow *window, gpointer data)
 {
-  Pedometer *p = data;
-  set_active (p, FALSE);
+  set_active (data, FALSE);
   return FALSE;
 }
 
@@ -184,6 +178,14 @@ on_reset (GtkButton *button, gpointer data)
   Pedometer *p = data;
   p->steps = 0;
   refresh_view (p);
+}
+
+static void
+on_more (GtkWidget *button, gpointer data)
+{
+  VibeosMenu *menu = vibeos_menu_new ();
+  vibeos_menu_append_about (menu, &about_info);
+  vibeos_menu_present (menu, button);
 }
 
 static GtkWidget *
@@ -239,7 +241,19 @@ on_activate (GtkApplication *app, gpointer data)
   GtkWidget *reset = vibeos_text_button_new (_("Reset today"));
   g_signal_connect (reset, "clicked", G_CALLBACK (on_reset), p);
   gtk_box_append (GTK_BOX (root), reset);
-  vibeos_window_set_content (GTK_WINDOW (p->window), root);
+
+  GtkWidget *overlay = gtk_overlay_new ();
+  gtk_overlay_set_child (GTK_OVERLAY (overlay), root);
+  GtkWidget *more = vibeos_icon_button_new ("vibeos-more-symbolic");
+  gtk_accessible_update_property (GTK_ACCESSIBLE (more), GTK_ACCESSIBLE_PROPERTY_LABEL, _("More options"), -1);
+  gtk_widget_add_css_class (more, "vibeos-top-bar-end");
+  gtk_widget_set_halign (more, GTK_ALIGN_END);
+  gtk_widget_set_valign (more, GTK_ALIGN_START);
+  gtk_widget_set_margin_top (more, (VIBEOS_TOP_BAR_HEIGHT - 48) / 2);
+  g_signal_connect (more, "clicked", G_CALLBACK (on_more), NULL);
+  gtk_overlay_add_overlay (GTK_OVERLAY (overlay), more);
+  vibeos_window_set_content (GTK_WINDOW (p->window), overlay);
+
   g_signal_connect (p->window, "notify::is-active", G_CALLBACK (on_window_state), p);
   g_signal_connect (p->window, "notify::suspended", G_CALLBACK (on_window_state), p);
   g_signal_connect (p->window, "close-request", G_CALLBACK (on_close), p);
@@ -262,7 +276,7 @@ on_startup (GApplication *app, gpointer data)
     g_settings_set_string (p->settings, "day", today);
     g_settings_set_uint (p->settings, "steps", 0);
   }
-  p->steps = g_settings_get_uint (p->settings, "steps");
+  p->steps = g_settings_get_uint (p->settings);
   p->armed = TRUE;
 }
 

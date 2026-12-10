@@ -1,5 +1,4 @@
-/* VibeOS Photo Editor is a touch-first local image editor: open, rotate, mirror, desaturate, reset and save with
- * GdkPixbuf. It does not upload photos or require network access. */
+/* VibeOS Photo Editor keeps a small set of non-destructive edits in memory and saves a copy locally with GdkPixbuf. */
 #include <vibeos.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <glib/gi18n.h>
@@ -8,6 +7,11 @@
 #define APP_ID "vibeos.PhotoEditor"
 static GtkWidget *window, *picture, *hint;
 static GdkPixbuf *original, *edited;
+
+static const VibeosAboutInfo about_info = {
+  .name = N_("Photo Editor"),
+  .icon_name = APP_ID,
+};
 
 static void
 show_image (void)
@@ -22,9 +26,10 @@ on_open_done (GtkNativeDialog *dialog, int response, gpointer data)
   if (response == GTK_RESPONSE_ACCEPT) {
     g_autoptr (GFile) file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
     g_autoptr (GError) error = NULL;
-    GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file (g_file_get_path (file), &error);
+    g_autofree char *path = g_file_get_path (file);
+    GdkPixbuf *pixbuf = path ? gdk_pixbuf_new_from_file (path, &error) : NULL;
     if (!pixbuf) {
-      g_warning ("photo editor: cannot open image: %s", error->message);
+      g_warning ("photo editor: cannot open image: %s", error ? error->message : "non-local file is unsupported");
     } else {
       g_clear_object (&original);
       g_clear_object (&edited);
@@ -42,12 +47,12 @@ on_save_done (GtkNativeDialog *dialog, int response, gpointer data)
   if (response == GTK_RESPONSE_ACCEPT && edited) {
     g_autoptr (GFile) file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
     g_autofree char *path = g_file_get_path (file);
-    g_autofree char *lower = g_ascii_strdown (path, -1);
-    const char *format = g_str_has_suffix (lower, ".png") ? "png" :
-                         g_str_has_suffix (lower, ".webp") ? "webp" : "jpeg";
+    g_autofree char *lower = path ? g_ascii_strdown (path, -1) : NULL;
+    const char *format = lower && g_str_has_suffix (lower, ".png") ? "png" :
+                         lower && g_str_has_suffix (lower, ".webp") ? "webp" : "jpeg";
     g_autoptr (GError) error = NULL;
-    if (!gdk_pixbuf_save (edited, path, format, &error, NULL))
-      g_warning ("photo editor: cannot save image: %s", error->message);
+    if (!path || !gdk_pixbuf_save (edited, path, format, &error, NULL))
+      g_warning ("photo editor: cannot save image: %s", error ? error->message : "non-local file is unsupported");
   }
   g_object_unref (dialog);
 }
@@ -78,26 +83,29 @@ on_save (GtkButton *button, gpointer data)
 }
 
 static void
+replace_image (GdkPixbuf *next)
+{
+  if (!next)
+    return;
+  g_clear_object (&edited);
+  edited = next;
+  show_image ();
+}
+
+static void
 rotate (GtkButton *button, gpointer data)
 {
   if (!edited)
     return;
   GdkPixbufRotation direction = GPOINTER_TO_INT (data) ? GDK_PIXBUF_ROTATE_CLOCKWISE : GDK_PIXBUF_ROTATE_COUNTERCLOCKWISE;
-  GdkPixbuf *next = gdk_pixbuf_rotate_simple (edited, direction);
-  g_set_object (&edited, next);
-  g_object_unref (next);
-  show_image ();
+  replace_image (gdk_pixbuf_rotate_simple (edited, direction));
 }
 
 static void
 on_mirror (GtkButton *button, gpointer data)
 {
-  if (!edited)
-    return;
-  GdkPixbuf *next = gdk_pixbuf_flip (edited, TRUE);
-  g_set_object (&edited, next);
-  g_object_unref (next);
-  show_image ();
+  if (edited)
+    replace_image (gdk_pixbuf_flip (edited, TRUE));
 }
 
 static void
@@ -107,31 +115,32 @@ on_grayscale (GtkButton *button, gpointer data)
     return;
   GdkPixbuf *next = gdk_pixbuf_copy (edited);
   gdk_pixbuf_saturate_and_pixelate (edited, next, 0.0, FALSE);
-  g_set_object (&edited, next);
-  g_object_unref (next);
-  show_image ();
+  replace_image (next);
 }
 
 static void
 on_reset (GtkButton *button, gpointer data)
 {
-  if (!original)
-    return;
-  g_set_object (&edited, original);
-  g_object_unref (edited);
-  edited = gdk_pixbuf_copy (original);
-  show_image ();
+  if (original)
+    replace_image (gdk_pixbuf_copy (original));
 }
 
 static GtkWidget *
 make_button (const char *icon, const char *label, GCallback callback, gpointer data)
 {
-  GtkWidget *button = gtk_button_new_from_icon_name (icon);
+  GtkWidget *button = vibeos_icon_button_new (icon);
   gtk_widget_set_tooltip_text (button, label);
   gtk_accessible_update_property (GTK_ACCESSIBLE (button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-  gtk_widget_set_size_request (button, 48, 48);
   g_signal_connect (button, "clicked", callback, data);
   return button;
+}
+
+static void
+on_more (GtkWidget *button, gpointer data)
+{
+  VibeosMenu *menu = vibeos_menu_new ();
+  vibeos_menu_append_about (menu, &about_info);
+  vibeos_menu_present (menu, button);
 }
 
 static void
@@ -142,8 +151,10 @@ on_activate (GtkApplication *app, gpointer data)
     return;
   }
   window = vibeos_window_new (app);
+  gtk_widget_add_css_class (window, "photo-editor");
   gtk_window_set_title (GTK_WINDOW (window), _("Photo Editor"));
-  gtk_window_set_default_size (GTK_WINDOW (window), 400, 720);
+  vibeos_layout_get_for_window (GTK_WINDOW (window));
+
   GtkWidget *root = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
   GtkWidget *actions = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_widget_set_halign (actions, GTK_ALIGN_CENTER);
@@ -167,7 +178,18 @@ on_activate (GtkApplication *app, gpointer data)
   hint = gtk_label_new (_("Open a photo to start editing."));
   gtk_widget_add_css_class (hint, "vibeos-body-large");
   gtk_box_append (GTK_BOX (root), hint);
-  vibeos_window_set_content (GTK_WINDOW (window), root);
+
+  GtkWidget *overlay = gtk_overlay_new ();
+  gtk_overlay_set_child (GTK_OVERLAY (overlay), root);
+  GtkWidget *more = vibeos_icon_button_new ("vibeos-more-symbolic");
+  gtk_accessible_update_property (GTK_ACCESSIBLE (more), GTK_ACCESSIBLE_PROPERTY_LABEL, _("More options"), -1);
+  gtk_widget_add_css_class (more, "vibeos-top-bar-end");
+  gtk_widget_set_halign (more, GTK_ALIGN_END);
+  gtk_widget_set_valign (more, GTK_ALIGN_START);
+  gtk_widget_set_margin_top (more, (VIBEOS_TOP_BAR_HEIGHT - 48) / 2);
+  g_signal_connect (more, "clicked", G_CALLBACK (on_more), NULL);
+  gtk_overlay_add_overlay (GTK_OVERLAY (overlay), more);
+  vibeos_window_set_content (GTK_WINDOW (window), overlay);
   gtk_window_present (GTK_WINDOW (window));
 }
 
