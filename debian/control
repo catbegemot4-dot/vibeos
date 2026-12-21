@@ -915,3 +915,12 @@ Description: tools to make VibeOS apps on the phone
  tools over stdio. This package also brings what the templates' apps are built
  with: the C compiler, pkg-config, Meson and the libvibeos and GTK 4
  development files.
+
+Package: vibeos-iconpack-cupertino
+Architecture: all
+Depends: ${misc:Depends},
+Recommends: vibeos-launcher,
+Description: Cupertino Dark icon pack for the VibeOS launcher
+ Dark glass squircle icons for VibeOS and GNOME apps, rendered by
+ tools/iconpack-cupertino/make-cupertino-pack.py from open-source
+ Material Symbols (Apache-2.0) and Font Awesome Free (CC BY 4.0) glyphs.

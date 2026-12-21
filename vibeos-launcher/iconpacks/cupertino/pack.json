@@ -1,0 +1,11 @@
+{
+ "id": "cupertino",
+ "title": "Cupertino Dark",
+ "scale": 0.64,
+ "shape": "squircle",
+ "iconback": [
+  "iconback"
+ ],
+ "iconmask": [],
+ "iconupon": []
+}
