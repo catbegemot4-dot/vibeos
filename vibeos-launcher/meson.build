@@ -65,6 +65,7 @@ install_data('data/layout.json', install_dir: get_option('datadir') / 'vibeos-la
 # override, and gnome-free (tools/iconpack-gnome-free; called Round before VibeOS), packaged as vibeos-iconpack-gnome-free
 install_subdir('iconpacks/vibeos', install_dir: get_option('datadir') / 'vibeos-launcher' / 'iconpacks')
 install_subdir('iconpacks/gnome-free', install_dir: get_option('datadir') / 'vibeos-launcher' / 'iconpacks')
+install_subdir('iconpacks/dark-glass', install_dir: get_option('datadir') / 'vibeos-launcher' / 'iconpacks')
 install_subdir('iconpacks/cupertino', install_dir: get_option('datadir') / 'vibeos-launcher' / 'iconpacks')
 install_data('iconpacks/95_vibeos-iconpack-vibeos.gschema.override',
              install_dir: get_option('datadir') / 'glib-2.0' / 'schemas')

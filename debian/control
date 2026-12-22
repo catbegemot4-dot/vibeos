@@ -924,3 +924,12 @@ Description: Cupertino Dark icon pack for the VibeOS launcher
  Dark glass squircle icons for VibeOS and GNOME apps, rendered by
  tools/iconpack-cupertino/make-cupertino-pack.py from open-source
  Material Symbols (Apache-2.0) and Font Awesome Free (CC BY 4.0) glyphs.
+
+Package: vibeos-iconpack-dark-glass
+Architecture: all
+Depends: ${misc:Depends},
+Recommends: vibeos-launcher,
+Description: Dark Glass icon pack for the VibeOS launcher
+ Dark glass squircle icons with glowing accents for VibeOS and GNOME apps,
+ rendered by tools/iconpack-dark-glass/make-dark-glass-pack.py from
+ Material Symbols (Apache-2.0) and Font Awesome Free (CC BY 4.0) glyphs.
