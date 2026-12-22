@@ -1,1 +1,0 @@
-# The phone's existing accelerometer and saved daily count are used by Pedometer.

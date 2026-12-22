@@ -1,3 +1,0 @@
-[D-BUS Service]
-Name=vibeos.Pedometer
-Exec=@bindir@/vibeos-pedometer --gapplication-service

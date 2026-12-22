@@ -861,3 +861,13 @@ Comment:
  Dark Glass squircle icons rendered by make-dark-glass-pack.py using Cairo
  and open-source glyphs from Google Material Symbols (Apache-2.0), Font
  Awesome Free (CC BY 4.0), and the Android robot glyph (CC BY 3.0).
+
+Files: tools/iconpack-dark-glass/*
+       vibeos-launcher/iconpacks/dark-glass/*
+Copyright: 2026 catbomb <344509810+catbegemot4-dot@https://github.com>
+           Google LLC (Material Symbols, Apache-2.0; Android robot, CC-BY-3.0)
+License: GPL-3.0-or-later and Apache-2.0 and CC-BY-3.0
+Comment:
+ Dark Glass squircle icons rendered by make-dark-glass-pack.py using Cairo
+ and open-source glyphs from Google Material Symbols (Apache-2.0) and
+ the Android robot glyph (CC BY 3.0).
